@@ -1,11 +1,13 @@
-import sys
 import time
 
 import numpy as np
 
-from audio import calcular_lfcc, calcular_lpc, capas_de_wavlm, cargar_audio, proporcion_de_silencio, ventanas_con_voz
-from configuracion import CARPETA_AUDIOS, CARPETA_CARACTERISTICAS, PARTICIONES
-from paso1_preparar_datos import leer_manifiesto
+from configuracion import CARPETA_AUDIOS, CARPETA_CARACTERISTICAS
+from detector.caracteristicas.lfcc import calcular_lfcc
+from detector.caracteristicas.lpc import calcular_lpc
+from detector.caracteristicas.senal import cargar_audio, proporcion_de_silencio, ventanas_con_voz
+from detector.caracteristicas.wavlm import capas_de_wavlm
+from detector.datos.manifiesto import leer_manifiesto
 
 
 def extraer(particion):
@@ -34,13 +36,13 @@ def extraer(particion):
         if numero % 500 == 0:
             print(f"  {particion}: {numero}/{len(audios)}", flush=True)
 
-    CARPETA_CARACTERISTICAS.mkdir(exist_ok=True)
+    CARPETA_CARACTERISTICAS.mkdir(parents=True, exist_ok=True)
     np.savez(destino, archivos=[a["archivo"] for a in audios], wavlm=np.array(wavlm),
-             lfcc=np.array(lfcc, dtype=object), voz=np.array(voz, dtype=object), lpc=np.array(lpc, dtype=object), silencio=np.array(silencio, dtype=np.float32),
-             segundos_wavlm=tiempo_wavlm, segundos_acusticas=tiempo_acustico)
+             lfcc=np.array(lfcc, dtype=object), voz=np.array(voz, dtype=object), lpc=np.array(lpc, dtype=object),
+             silencio=np.array(silencio, dtype=np.float32), segundos_wavlm=tiempo_wavlm, segundos_acusticas=tiempo_acustico)
     print(f"{particion}: {len(audios)} audios listos (WavLM {tiempo_wavlm / 60:.1f} min, LFCC y LPC {tiempo_acustico:.0f} s)")
 
 
-if __name__ == "__main__":
-    for particion in sys.argv[1:] or PARTICIONES:
+def extraer_todo(particiones):
+    for particion in particiones:
         extraer(particion)

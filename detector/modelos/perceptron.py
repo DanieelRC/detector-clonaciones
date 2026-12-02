@@ -2,49 +2,11 @@ import copy
 
 import numpy as np
 import torch
-from sklearn.linear_model import LogisticRegression
-from sklearn.mixture import GaussianMixture
-from threadpoolctl import threadpool_limits
 
-from configuracion import (APAGADO_DE_NEURONAS, COMPONENTES_GMM, CUADROS_POR_CLASE, CUADROS_POR_CLASE_VALIDACION,
-                           EPOCAS_MAXIMAS, NEURONAS_OCULTAS, PACIENCIA, SEMILLA, TAMANO_LOTE, TAMANO_LOTE_CUADROS,
-                           TASA_APRENDIZAJE)
-from consola import imprimir_una_vez
-
-
-def muestrear_cuadros(cuadros_por_audio, etiquetas, por_clase, semilla=SEMILLA):
-    print(f"Tomando hasta {por_clase} ventanas por clase")
-    azar = np.random.default_rng(semilla)
-    X, y = [], []
-    for clase in (0, 1):
-        cuadros = np.concatenate([c for c, e in zip(cuadros_por_audio, etiquetas) if e == clase]).astype(np.float32)
-        X.append(cuadros[azar.choice(len(cuadros), min(len(cuadros), por_clase), replace=False)])
-        y.append(np.full(len(X[-1]), clase))
-    return np.concatenate(X), np.concatenate(y)
-
-
-def entrenar_gmm(cuadros_por_audio, etiquetas):
-    print(f"Entrenando GMM real y GMM sintético ({COMPONENTES_GMM} componentes)")
-    X, y = muestrear_cuadros(cuadros_por_audio, etiquetas, CUADROS_POR_CLASE)
-    with threadpool_limits(1):
-        return {clase: GaussianMixture(COMPONENTES_GMM, covariance_type="diag", max_iter=200, random_state=SEMILLA).fit(X[y == clase])
-                for clase in (0, 1)}
-
-
-def puntuar_gmm(modelos, cuadros):
-    imprimir_una_vez("Puntuando con GMM: sintético menos real")
-    cuadros = cuadros.astype(np.float32)
-    return modelos[1].score(cuadros) - modelos[0].score(cuadros)
-
-
-def entrenar_regresion(X, etiquetas):
-    print("Entrenando regresión logística")
-    return LogisticRegression(C=1.0, class_weight="balanced", max_iter=3000).fit(X, etiquetas)
-
-
-def puntuar_regresion(modelo, X):
-    print("Puntuando con regresión logística")
-    return modelo.predict_proba(X)[:, 1]
+from configuracion import (APAGADO_DE_NEURONAS, CUADROS_POR_CLASE, CUADROS_POR_CLASE_VALIDACION, EPOCAS_MAXIMAS,
+                           NEURONAS_OCULTAS, PACIENCIA, TAMANO_LOTE, TAMANO_LOTE_CUADROS, TASA_APRENDIZAJE)
+from detector.consola import imprimir_una_vez
+from detector.modelos.cuadros import muestrear_cuadros
 
 
 def crear_perceptron(entradas):

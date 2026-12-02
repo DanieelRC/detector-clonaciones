@@ -11,10 +11,11 @@ import torchaudio
 from matplotlib.patches import FancyBboxPatch
 from sklearn.metrics import roc_curve
 
-from audio import cargar_audio
-from configuracion import ARCHIVO_PUNTUACIONES, ARCHIVO_RESULTADOS, CARPETA_AUDIOS, CARPETA_FIGURAS, FRECUENCIA
-from metricas import calcular_eer
-from consola import imprimir_una_vez
+from configuracion import (ARCHIVO_PUNTUACIONES, ARCHIVO_RESULTADOS, CARPETA_AUDIOS, CARPETA_FIGURAS, CONFIGURACIONES,
+                           FRECUENCIA)
+from detector.caracteristicas.senal import cargar_audio
+from detector.consola import imprimir_una_vez
+from detector.evaluacion.metricas import calcular_eer
 
 PETROLEO, CORAL, MOSTAZA, VERDE, PIZARRA, CIELO, CIRUELA, ARENA = (
     "#0E4D64", "#E4572E", "#F3A712", "#5B9A8B", "#3D405B", "#3A8FB7", "#8E6C8A", "#C9A66B")
@@ -24,7 +25,6 @@ COLOR_ORIGEN = {"natural": VERDE, "elevenlabs": CIELO, "f5-tts": CORAL, "xtts-v2
                 "fish-speech": PIZARRA, "xtts-v1": ARENA}
 ORIGENES = ["natural", "elevenlabs", "f5-tts", "xtts-v2", "your-tts", "fish-speech", "xtts-v1"]
 NOMBRE_PARTICION = {"train": "Entrenamiento", "val": "Validación", "test": "Prueba"}
-CONFIGURACIONES = ["LFCC + GMM", "LFCC + MLP", "LFCC + LPC + MLP", "WavLM + RL", "WavLM + MLP"]
 COLOR = dict(zip(CONFIGURACIONES + ["Control"], [CORAL, MOSTAZA, CIRUELA, PETROLEO, CIELO, PIZARRA]))
 
 plt.rcParams.update({
@@ -63,9 +63,9 @@ def puntuacion_principal(puntuaciones, nombre):
     return puntuaciones[(nombre, "0")] if (nombre, "0") in puntuaciones else puntuaciones[(nombre, "")]
 
 
-def main():
+def dibujar_graficas():
     print("Dibujando gráficas")
-    CARPETA_FIGURAS.mkdir(exist_ok=True)
+    CARPETA_FIGURAS.mkdir(parents=True, exist_ok=True)
     R = json.loads(ARCHIVO_RESULTADOS.read_text(encoding="utf-8"))
     C = R["configuraciones"]
     P, y, archivos = leer_puntuaciones()
@@ -327,6 +327,3 @@ def main():
 
     print("Gráficas listas en", CARPETA_FIGURAS)
 
-
-if __name__ == "__main__":
-    main()

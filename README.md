@@ -44,7 +44,7 @@ La prueba incluye **6 hablantes** y **2 generadores** (Fish-Speech y XTTS-v1) qu
 ## Requisitos
 
 - **Python 3.12** (también debería funcionar con 3.10 o 3.11). En Windows usa el instalador oficial de [python.org](https://www.python.org/downloads/). El Python de MSYS2/MinGW no puede instalar PyTorch.
-- **35 GB libres** durante la descarga. Al terminar el paso 1 se borran los `.tar` y quedan unos 6 GB de audios.
+- **35 GB libres** durante la descarga. Al terminar la etapa preparar se borran los `.tar` y quedan unos 6 GB de audios.
 - No hace falta tarjeta gráfica.
 
 ## Instalación
@@ -68,25 +68,34 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 ```
 
-## Ejecución: cuatro pasos
+## Ejecución
+
+Todo se ejecuta desde `main.py`, una etapa a la vez y en este orden:
 
 ```bash
-python paso1_preparar_datos.py          # descarga, elige los audios y escribe datos/manifiesto.csv
-python paso2_extraer_caracteristicas.py # convierte cada audio en números (WavLM, LFCC, LPC)
-python paso3_entrenar_y_evaluar.py      # entrena los cinco detectores y el control, mide y grafica
-python paso4_graficas.py                # (opcional) vuelve a dibujar las gráficas
+python main.py preparar   # 1. descarga, elige los audios y escribe el manifiesto
+python main.py extraer    # 2. convierte cada audio en números (WavLM, LFCC, LPC)
+python main.py entrenar   # 3. entrena los cinco detectores y el control
+python main.py evaluar    # 4. mide EER, AUC y exactitud y compara los detectores
+python main.py graficas   # 5. dibuja las figuras
 ```
 
-| Paso | Qué hace | Tiempo aproximado (CPU de 6 núcleos) |
+`python main.py todo` corre las cinco etapas seguidas. `preparar` y `extraer` aceptan una sola partición: `python main.py extraer test`.
+
+| Etapa | Qué hace | Tiempo aproximado (CPU de 6 núcleos) |
 |---|---|---|
-| 1 | Descarga unos 16 GB, extrae los ~17 000 audios elegidos y revisa que se puedan usar | 1–2 h, según la conexión |
-| 2 | WavLM (13 capas) y LFCC/LPC por ventana; se guardan en `caracteristicas/` | ~1.5 h |
-| 3 | Elige la capa de WavLM con validación, entrena, evalúa y guarda `resultados.json`, `puntuaciones.csv`, `modelos/` y `figuras/` | ~30 min |
+| preparar | Descarga unos 16 GB, extrae los ~17 000 audios elegidos y revisa que se puedan usar | 1–2 h, según la conexión |
+| extraer | WavLM (13 capas) y LFCC/LPC por ventana | ~1.5 h |
+| entrenar | Elige la capa de WavLM con validación, entrena y guarda los modelos con su umbral | ~25 min |
+| evaluar | Métricas por condición, intervalos por hablante, comparaciones y tiempo de respuesta | ~5 min |
+| graficas | Figuras en PDF y PNG | < 1 min |
+
+Todo lo que se genera queda en `salidas/` (no se sube a GitHub).
 
 ### Interfaz con votación de los cinco detectores
 
 ```bash
-python interfaz.py
+python main.py interfaz
 ```
 
 Abre una ventana mínima.
@@ -96,14 +105,14 @@ Abre una ventana mínima.
 - La ventana muestra la puntuación, el umbral y el voto de cada detector, la respuesta correcta y si la votación acertó.
 - **Escuchar** abre el audio con el reproductor del sistema.
 
-Sin ventana: `python interfaz.py --consola` imprime el mismo análisis.
+Sin ventana: `python main.py interfaz --consola` imprime el mismo análisis.
 
 ### Analizar un audio propio
 
 Para analizar un audio con el mejor detector (WavLM + regresión logística):
 
 ```bash
-python detectar.py ruta/al/audio.wav
+python main.py detectar ruta/al/audio.wav
 ```
 
 ```
@@ -111,18 +120,41 @@ Probabilidad de voz sintética: 99.8%
 Resultado: SINTÉTICA
 ```
 
-## Archivos
+## Organización del código
 
-| Archivo | Contenido |
-|---|---|
-| `configuracion.py` | Todos los parámetros en un solo lugar: rutas, semillas, tamaños, capas, épocas |
-| `audio.py` | Cargar un audio, cortarlo en ventanas, LFCC, LPC y WavLM |
-| `modelos.py` | GMM, regresión logística y perceptrón multicapa |
-| `metricas.py` | Umbral, EER y remuestreo por hablante |
-| `consola.py` | `imprimir_una_vez`: avisa en consola qué hace una función que se llama miles de veces, solo la primera vez |
-| `paso1_…` a `paso4_…` | Los cuatro pasos, en orden |
-| `detectar.py` | Analiza un audio nuevo con el mejor detector |
-| `interfaz.py` | Ventana que analiza un audio de prueba al azar con los cinco detectores y decide por votación |
+Cada carpeta de `detector/` es una etapa del sistema y responde una pregunta:
+
+```
+main.py                      punto de entrada: python main.py <etapa>
+configuracion.py             todos los parámetros: rutas, semillas, tamaños, épocas
+detector/
+├── datos/                   ¿De dónde salen los audios?
+│   ├── descarga.py          descargar HISPASpoof y extraer los audios del .tar
+│   ├── subconjunto.py       leer metadatos y elegir el subconjunto balanceado
+│   ├── manifiesto.py        revisar cada audio y escribir/leer el manifiesto
+│   └── preparar.py          etapa 1
+├── caracteristicas/         ¿Cómo se convierte un audio en números?
+│   ├── senal.py             cargar, normalizar, cortar en ventanas, voz y silencio
+│   ├── lfcc.py              coeficientes cepstrales en escala lineal
+│   ├── lpc.py               predicción lineal con Levinson-Durbin
+│   ├── wavlm.py             media y desviación de las 13 capas de WavLM
+│   └── extraer.py           etapa 2
+├── modelos/                 ¿Cómo decide cada detector?
+│   ├── cuadros.py           muestrear ventanas por clase
+│   ├── gmm.py               modelos de mezcla gaussiana
+│   ├── regresion.py         regresión logística
+│   ├── perceptron.py        perceptrón multicapa
+│   └── entrenar.py          etapa 3
+├── evaluacion/              ¿Cómo se sabe si funciona?
+│   ├── metricas.py          FAR, FRR, EER e intervalos por hablante
+│   ├── evaluar.py           etapa 4
+│   └── graficas.py          etapa 5
+├── aplicacion/              ¿Cómo se usa?
+│   ├── detectar.py          analizar un audio propio
+│   └── interfaz.py          ventana con votación de los cinco detectores
+└── consola.py               imprimir_una_vez: avisa qué hace una función que se llama miles de veces
+salidas/                     audios, características, modelos, figuras y resultados (se generan)
+```
 
 ## Cómo se evalúa
 

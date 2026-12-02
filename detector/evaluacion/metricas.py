@@ -1,7 +1,7 @@
 import numpy as np
 
 from configuracion import REPLICAS_BOOTSTRAP, SEMILLA
-from consola import imprimir_una_vez
+from detector.consola import imprimir_una_vez
 
 
 def tasas_de_error(etiquetas, puntuaciones, umbral):

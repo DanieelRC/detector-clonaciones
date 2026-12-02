@@ -1,27 +1,9 @@
-# Entorno de Python
 .venv/
 __pycache__/
 *.pyc
 
-# Datos (se descargan con preparar_datos.py)
-datos/
-descargas/
+salidas/
 
-# Modelos y cachés generados
-*.npz
-*.joblib
-
-# Resultados y figuras (se generan con experimentos.py)
-resultados.json
-puntuaciones.csv
-figuras/
-*.log
-
-# Documentos locales que no forman parte del repositorio
 articulo/
 presentacion/
 rubrica/
-
-# Características y modelos (se generan con los pasos 2 y 3)
-caracteristicas/
-modelos/

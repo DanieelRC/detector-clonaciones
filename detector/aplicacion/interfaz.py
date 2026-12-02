@@ -8,20 +8,32 @@ from tkinter import ttk
 import joblib
 import numpy as np
 
-from audio import calcular_lfcc, calcular_lpc, capas_de_wavlm, cargar_audio, ventanas_con_voz
-from configuracion import CARPETA_AUDIOS, CARPETA_MODELOS
-from modelos import puntuar_gmm, puntuar_perceptron, puntuar_perceptron_de_cuadros, puntuar_regresion
-from paso1_preparar_datos import leer_manifiesto
+from configuracion import (ARCHIVO_DE_MODELO, CARPETA_AUDIOS, CARPETA_MODELOS, GMM, MLP_LFCC, MLP_LPC, MLP_WAVLM,
+                           RL_WAVLM)
+from detector.caracteristicas.lfcc import lfcc_con_voz
+from detector.caracteristicas.lpc import calcular_lpc
+from detector.caracteristicas.senal import cargar_audio
+from detector.caracteristicas.wavlm import capas_de_wavlm
+from detector.datos.manifiesto import leer_manifiesto
+from detector.modelos.gmm import puntuar_gmm
+from detector.modelos.perceptron import puntuar_perceptron, puntuar_perceptron_de_cuadros
+from detector.modelos.regresion import puntuar_regresion
 
-NOMBRES_DE_ARCHIVO = ["lfcc_gmm", "lfcc_mlp", "lfcc_lpc_mlp", "wavlm_rl", "wavlm_mlp"]
-modelos = {nombre: joblib.load(CARPETA_MODELOS / f"{nombre}.joblib") for nombre in NOMBRES_DE_ARCHIVO}
-audios_de_prueba = leer_manifiesto("test")
+modelos = {}
+audios_de_prueba = []
+
+
+def cargar_modelos_y_audios():
+    print("Cargando los cinco detectores y los audios de prueba")
+    for nombre, archivo in ARCHIVO_DE_MODELO.items():
+        modelos[nombre] = joblib.load(CARPETA_MODELOS / f"{archivo}.joblib")
+    audios_de_prueba[:] = leer_manifiesto("test")
 
 
 def puntuar_con_cada_modelo(ruta):
     print("Calculando LFCC, LPC y WavLM del audio")
     senal = cargar_audio(ruta)
-    lfcc = calcular_lfcc(senal)[ventanas_con_voz(senal).numpy()]
+    lfcc = lfcc_con_voz(senal)
     lfcc_y_lpc = np.hstack([lfcc, calcular_lpc(senal)])
     capas = capas_de_wavlm(senal)
 
@@ -30,11 +42,11 @@ def puntuar_con_cada_modelo(ruta):
         return modelo["escalador"].transform([capas[modelo["capa"]]])
 
     return {
-        "lfcc_gmm": puntuar_gmm(modelos["lfcc_gmm"]["gmm"], lfcc),
-        "lfcc_mlp": puntuar_perceptron_de_cuadros(modelos["lfcc_mlp"]["modelo"], lfcc),
-        "lfcc_lpc_mlp": puntuar_perceptron_de_cuadros(modelos["lfcc_lpc_mlp"]["modelo"], lfcc_y_lpc),
-        "wavlm_rl": puntuar_regresion(modelos["wavlm_rl"]["regresion"], representacion_wavlm(modelos["wavlm_rl"]))[0],
-        "wavlm_mlp": puntuar_perceptron(modelos["wavlm_mlp"]["red"], representacion_wavlm(modelos["wavlm_mlp"]))[0],
+        GMM: puntuar_gmm(modelos[GMM]["gmm"], lfcc),
+        MLP_LFCC: puntuar_perceptron_de_cuadros(modelos[MLP_LFCC]["modelo"], lfcc),
+        MLP_LPC: puntuar_perceptron_de_cuadros(modelos[MLP_LPC]["modelo"], lfcc_y_lpc),
+        RL_WAVLM: puntuar_regresion(modelos[RL_WAVLM]["regresion"], representacion_wavlm(modelos[RL_WAVLM]))[0],
+        MLP_WAVLM: puntuar_perceptron(modelos[MLP_WAVLM]["red"], representacion_wavlm(modelos[MLP_WAVLM]))[0],
     }
 
 
@@ -43,7 +55,7 @@ def votar(ruta):
     votos = []
     for nombre, puntuacion in puntuar_con_cada_modelo(ruta).items():
         modelo = modelos[nombre]
-        votos.append({"detector": modelo["nombre"], "puntuacion": float(puntuacion), "umbral": modelo["umbral"],
+        votos.append({"detector": nombre, "puntuacion": float(puntuacion), "umbral": modelo["umbral"],
                       "dice_clonada": puntuacion >= modelo["umbral"]})
     votos_clonada = sum(v["dice_clonada"] for v in votos)
     return votos, votos_clonada, votos_clonada > len(votos) / 2
@@ -76,6 +88,7 @@ def escuchar(ruta):
 
 def abrir_ventana():
     print("Abriendo la ventana")
+    cargar_modelos_y_audios()
     ventana = tk.Tk()
     ventana.title("Detector de voces clonadas")
     ventana.configure(padx=24, pady=20, bg="white")
@@ -129,15 +142,13 @@ def abrir_ventana():
     ventana.mainloop()
 
 
-if __name__ == "__main__":
-    if "--consola" in sys.argv:
-        ruta, audio = elegir_audio_al_azar()
-        votos, votos_clonada, es_clonada = votar(ruta)
-        print(ruta.name)
-        for v in votos:
-            print(f"  {v['detector']:<18} puntuación {v['puntuacion']:9.3f}  umbral {v['umbral']:9.3f}  "
-                  f"vota {'clonada' if v['dice_clonada'] else 'real'}")
-        print(f"Resultado: {'VOZ CLONADA' if es_clonada else 'VOZ REAL'} ({votos_clonada} de {len(votos)} votos)")
-        print(descripcion(audio))
-    else:
-        abrir_ventana()
+def analizar_en_consola():
+    cargar_modelos_y_audios()
+    ruta, audio = elegir_audio_al_azar()
+    votos, votos_clonada, es_clonada = votar(ruta)
+    print(ruta.name)
+    for v in votos:
+        print(f"  {v['detector']:<18} puntuación {v['puntuacion']:9.3f}  umbral {v['umbral']:9.3f}  "
+              f"vota {'clonada' if v['dice_clonada'] else 'real'}")
+    print(f"Resultado: {'VOZ CLONADA' if es_clonada else 'VOZ REAL'} ({votos_clonada} de {len(votos)} votos)")
+    print(descripcion(audio))

@@ -1,13 +1,16 @@
 from pathlib import Path
 
-CARPETA_DESCARGAS = Path("descargas")
-CARPETA_AUDIOS = Path("datos/audios")
-MANIFIESTO = Path("datos/manifiesto.csv")
-CARPETA_MODELOS = Path("modelos")
-CARPETA_FIGURAS = Path("figuras")
-CARPETA_CARACTERISTICAS = Path("caracteristicas")
-ARCHIVO_RESULTADOS = Path("resultados.json")
-ARCHIVO_PUNTUACIONES = Path("puntuaciones.csv")
+RAIZ = Path(__file__).resolve().parent
+CARPETA_SALIDAS = RAIZ / "salidas"
+CARPETA_DESCARGAS = CARPETA_SALIDAS / "descargas"
+CARPETA_AUDIOS = CARPETA_SALIDAS / "audios"
+MANIFIESTO = CARPETA_SALIDAS / "manifiesto.csv"
+CARPETA_CARACTERISTICAS = CARPETA_SALIDAS / "caracteristicas"
+CARPETA_MODELOS = CARPETA_SALIDAS / "modelos"
+CARPETA_FIGURAS = CARPETA_SALIDAS / "figuras"
+ARCHIVO_ENTRENAMIENTO = CARPETA_SALIDAS / "entrenamiento.joblib"
+ARCHIVO_PUNTUACIONES = CARPETA_SALIDAS / "puntuaciones.csv"
+ARCHIVO_RESULTADOS = CARPETA_SALIDAS / "resultados.json"
 
 URL_HISPASPOOF = "https://huggingface.co/datasets/purdueviperlab/HISPASpoof/resolve/main/detection"
 PARTICIONES = ["train", "val", "test"]
@@ -45,3 +48,12 @@ EPOCAS_MAXIMAS = 100
 PACIENCIA = 5
 
 REPLICAS_BOOTSTRAP = 1000
+
+GMM, MLP_LFCC, MLP_LPC = "LFCC + GMM", "LFCC + MLP", "LFCC + LPC + MLP"
+RL_WAVLM, MLP_WAVLM = "WavLM + RL", "WavLM + MLP"
+CONFIGURACIONES = [GMM, MLP_LFCC, MLP_LPC, RL_WAVLM, MLP_WAVLM]
+CONTROL = "Control"
+GMM_CON_SILENCIO, MLP_CON_SILENCIO = "LFCC + GMM con silencio", "LFCC + MLP con silencio"
+TODOS = CONFIGURACIONES + [CONTROL, GMM_CON_SILENCIO, MLP_CON_SILENCIO]
+ARCHIVO_DE_MODELO = {GMM: "lfcc_gmm", MLP_LFCC: "lfcc_mlp", MLP_LPC: "lfcc_lpc_mlp", RL_WAVLM: "wavlm_rl",
+                     MLP_WAVLM: "wavlm_mlp"}
