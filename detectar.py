@@ -1,7 +1,3 @@
-"""Uso: python detectar.py audio.wav
-
-Usa el mejor detector (WavLM + regresión logística) que guardó el paso 3.
-"""
 import sys
 
 import joblib
@@ -11,7 +7,7 @@ from configuracion import CARPETA_MODELOS
 from modelos import puntuar_regresion
 
 if len(sys.argv) != 2:
-    sys.exit(__doc__)
+    sys.exit("Uso: python detectar.py audio.wav")
 
 detector = joblib.load(CARPETA_MODELOS / "wavlm_rl.joblib")
 representacion = capas_de_wavlm(cargar_audio(sys.argv[1]))[detector["capa"]]

@@ -1,8 +1,3 @@
-"""Paso 2. Convierte cada audio en números que los modelos puedan usar.
-
-Uso:  python paso2_extraer_caracteristicas.py            (las tres particiones)
-      python paso2_extraer_caracteristicas.py train      (solo una)
-"""
 import sys
 import time
 
@@ -14,6 +9,7 @@ from paso1_preparar_datos import leer_manifiesto
 
 
 def extraer(particion):
+    print(f"Extrayendo WavLM, LFCC y LPC de {particion}")
     destino = CARPETA_CARACTERISTICAS / f"{particion}.npz"
     if destino.exists():
         print(f"{particion}: ya extraído")

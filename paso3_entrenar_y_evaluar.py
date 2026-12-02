@@ -1,12 +1,3 @@
-"""Paso 3. Entrena los cinco detectores y el control, y los evalúa con los mismos audios.
-
-  1. LFCC + GMM          ventanas de 20 ms, un modelo de mezcla gaussiana por clase
-  2. LFCC + MLP          las mismas ventanas, un perceptrón multicapa
-  3. LFCC + LPC + MLP    las mismas ventanas con 16 coeficientes LPC más
-  4. WavLM + RL          una capa de WavLM, regresión logística
-  5. WavLM + MLP         la misma capa, perceptrón multicapa
-  Control                solo duración, silencio y frecuencia de muestreo original
-"""
 import csv
 import json
 import platform
@@ -29,6 +20,7 @@ from metricas import calcular_eer, elegir_umbral_y_eer, intervalo_95, replicas_p
 from modelos import (entrenar_gmm, entrenar_perceptron, entrenar_perceptron_de_cuadros, entrenar_regresion, puntuar_gmm,
                      puntuar_perceptron, puntuar_perceptron_de_cuadros, puntuar_regresion)
 from paso1_preparar_datos import leer_manifiesto
+from consola import imprimir_una_vez
 
 GMM, MLP_LFCC, MLP_LPC, RL_WAVLM, MLP_WAVLM = "LFCC + GMM", "LFCC + MLP", "LFCC + LPC + MLP", "WavLM + RL", "WavLM + MLP"
 CONFIGURACIONES = [GMM, MLP_LFCC, MLP_LPC, RL_WAVLM, MLP_WAVLM]
@@ -36,7 +28,7 @@ GMM_CON_SILENCIO, MLP_CON_SILENCIO = "LFCC + GMM con silencio", "LFCC + MLP con 
 TODOS = CONFIGURACIONES + ["Control", GMM_CON_SILENCIO, MLP_CON_SILENCIO]
 
 
-# ---------------------------------------------------------------- datos
+print("Cargando manifiesto y características")
 audios = leer_manifiesto()
 caracteristicas = {p: np.load(CARPETA_CARACTERISTICAS / f"{p}.npz", allow_pickle=True) for p in PARTICIONES}
 for p in PARTICIONES:
@@ -44,10 +36,12 @@ for p in PARTICIONES:
 
 
 def columna(nombre, tipo=str):
+    imprimir_una_vez("Leyendo columnas del manifiesto")
     return np.array([tipo(a[nombre]) for a in audios])
 
 
 def unir(nombre):
+    imprimir_una_vez("Uniendo características de las particiones")
     return np.concatenate([caracteristicas[p][nombre] for p in PARTICIONES])
 
 
@@ -69,29 +63,31 @@ CONDICIONES = {
     "Generadores nuevos": prueba & ~hablante_nuevo & (generador_nuevo | (etiqueta == 0)),
 }
 
-wavlm_por_capa = unir("wavlm")                       # audios x 13 capas x 1536
-cuadros_lfcc_con_silencio = list(unir("lfcc"))     # por audio: todas las ventanas x 60
-cuadros_lfcc = [c[voz] for c, voz in zip(cuadros_lfcc_con_silencio, unir("voz"))]   # solo ventanas con voz
-cuadros_lfcc_lpc = [np.hstack([a, b]) for a, b in zip(cuadros_lfcc, unir("lpc"))]   # ventanas x 76
+wavlm_por_capa = unir("wavlm")
+cuadros_lfcc_con_silencio = list(unir("lfcc"))
+cuadros_lfcc = [c[voz] for c, voz in zip(cuadros_lfcc_con_silencio, unir("voz"))]
+cuadros_lfcc_lpc = [np.hstack([a, b]) for a, b in zip(cuadros_lfcc, unir("lpc"))]
 silencio = unir("silencio")
 
 
 def solo(lista, mascara):
+    imprimir_una_vez("Filtrando audios por partición")
     return [lista[i] for i in np.flatnonzero(mascara)]
 
 
 def puntuar_cada_audio(funcion, cuadros_por_audio):
-    """Califica validación y prueba; entrenamiento no se usa para medir."""
+    print("Puntuando audios de validación y prueba")
     return np.array([np.nan if entrenamiento[i] else funcion(c) for i, c in enumerate(cuadros_por_audio)])
 
 
 def normalizar(X):
+    print("Normalizando con media y desviación de entrenamiento")
     escalador = StandardScaler().fit(X[entrenamiento])
     return escalador.transform(X).astype(np.float32), escalador
 
 
-# ---------------------------------------------------------------- evaluación
 def evaluar(puntuaciones):
+    imprimir_una_vez("Evaluando: umbral en validación, métricas en prueba")
     umbral, eer_validacion = elegir_umbral_y_eer(etiqueta[validacion], puntuaciones[validacion])
     resultado = {"umbral": umbral, "eer_validacion": eer_validacion, "condiciones": {}, "por_generador": {},
                  "por_frecuencia_real": {}}
@@ -118,6 +114,7 @@ def evaluar(puntuaciones):
 
 
 def resumir_semillas(corridas):
+    imprimir_una_vez("Promediando las semillas")
     resumen = {}
     for nombre in CONDICIONES:
         for medida in ("eer", "auc", "exactitud", "far", "frr"):
@@ -132,7 +129,7 @@ if __name__ == "__main__":
     puntuaciones, segundos_de_ajuste, epocas = {}, {}, {}
     CARPETA_MODELOS.mkdir(exist_ok=True)
 
-    # 1. Elegir la capa de WavLM con validación
+    print("1. Eligiendo la capa de WavLM")
     eer_por_capa = []
     for capa in range(wavlm_por_capa.shape[1]):
         X, _ = normalizar(wavlm_por_capa[:, capa].astype(np.float32))
@@ -143,20 +140,20 @@ if __name__ == "__main__":
     X_wavlm, escalador_wavlm = normalizar(wavlm_por_capa[:, mejor_capa].astype(np.float32))
     print(f"Capa elegida: {mejor_capa}")
 
-    # 2. LFCC + GMM
+    print("2. Entrenando LFCC + GMM")
     inicio = time.time()
     gmm = entrenar_gmm(solo(cuadros_lfcc, entrenamiento), etiqueta[entrenamiento])
     segundos_de_ajuste[GMM] = time.time() - inicio
     with threadpool_limits(1):
         puntuaciones[(GMM, "")] = puntuar_cada_audio(lambda cuadros: puntuar_gmm(gmm, cuadros), cuadros_lfcc)
 
-    # 3. WavLM + regresión logística
+    print("3. Entrenando WavLM + RL")
     inicio = time.time()
     regresion = entrenar_regresion(X_wavlm[entrenamiento], etiqueta[entrenamiento])
     segundos_de_ajuste[RL_WAVLM] = time.time() - inicio
     puntuaciones[(RL_WAVLM, "")] = puntuar_regresion(regresion, X_wavlm)
 
-    # 4. Perceptrones multicapa, cinco semillas cada uno
+    print("4. Entrenando los MLP (5 semillas)")
     redes = {}
     for nombre, cuadros in [(MLP_LFCC, cuadros_lfcc), (MLP_LPC, cuadros_lfcc_lpc)]:
         inicio = time.time()
@@ -174,7 +171,7 @@ if __name__ == "__main__":
         puntuaciones[(MLP_WAVLM, str(semilla))] = puntuar_perceptron(red, X_wavlm)
     segundos_de_ajuste[MLP_WAVLM] = (time.time() - inicio) / len(SEMILLAS_PERCEPTRON)
 
-    # 5. Análisis del silencio: los mismos modelos acústicos, pero también con las ventanas sin voz
+    print("5. Entrenando modelos con silencio")
     gmm_con_silencio = entrenar_gmm(solo(cuadros_lfcc_con_silencio, entrenamiento), etiqueta[entrenamiento])
     with threadpool_limits(1):
         puntuaciones[(GMM_CON_SILENCIO, "")] = puntuar_cada_audio(lambda c: puntuar_gmm(gmm_con_silencio, c), cuadros_lfcc_con_silencio)
@@ -184,14 +181,14 @@ if __name__ == "__main__":
         puntuaciones[(MLP_CON_SILENCIO, str(semilla))] = puntuar_cada_audio(lambda c: puntuar_perceptron_de_cuadros(modelo, c),
                                                                             cuadros_lfcc_con_silencio)
 
-    # 6. Control: solo rasgos de cómo se prepararon los audios
+    print("6. Entrenando el control")
     frecuencias = sorted(set(frecuencia_original))
     X_control = np.column_stack([duracion, silencio] + [(frecuencia_original == f).astype(float) for f in frecuencias])
     X_control, _ = normalizar(X_control)
     control = entrenar_regresion(X_control[entrenamiento], etiqueta[entrenamiento])
     puntuaciones[("Control", "")] = puntuar_regresion(control, X_control)
 
-    # 7. Métricas
+    print("7. Calculando métricas")
     resultados = {}
     for nombre in TODOS:
         corridas = [dict(semilla=s, **evaluar(p)) for (n, s), p in puntuaciones.items() if n == nombre]
@@ -199,11 +196,12 @@ if __name__ == "__main__":
         completa = resultados[nombre]["resumen"]["Prueba completa"]
         print(f"{nombre:<25} EER prueba completa {100 * completa['eer']:.2f} %   AUC {completa['auc']:.3f}", flush=True)
 
-    # 8. Intervalos y comparaciones con remuestreo por hablante (prueba completa)
+    print("8. Intervalos y comparaciones por hablante")
     y_prueba, h_prueba = etiqueta[prueba], hablante[prueba]
     replicas = replicas_por_hablante(y_prueba, h_prueba)
 
     def lista(nombre):
+        imprimir_una_vez("Juntando puntuaciones de prueba")
         return [p[prueba] for (n, _), p in puntuaciones.items() if n == nombre]
 
     for nombre in TODOS:
@@ -212,6 +210,7 @@ if __name__ == "__main__":
             [np.mean([calcular_eer(y_prueba[r], s[r]) for s in corridas]) for r in replicas])
 
     def comparar(base, nueva):
+        print(f"Comparando {base} contra {nueva}")
         b, n = lista(base), lista(nueva)
         pares = [(b[k % len(b)], n[k % len(n)]) for k in range(max(len(b), len(n)))]
         diferencias = [100 * (calcular_eer(y_prueba, sn) - calcular_eer(y_prueba, sb)) for sb, sn in pares]
@@ -227,9 +226,10 @@ if __name__ == "__main__":
     for clave, c in comparaciones.items():
         print(f"{clave}: {c['media_pp']:+.2f} pp, intervalo {c['intervalo_pp'][0]:+.2f} a {c['intervalo_pp'][1]:+.2f}")
 
-    # 9. Tiempo de respuesta por audio (lectura + características + puntuación), un solo hilo
+    print("9. Midiendo tiempo de respuesta")
     muestra = [CARPETA_AUDIOS / "test" / a for a in archivo[prueba][:20]]
     def lfcc_con_voz(senal):
+        imprimir_una_vez("Calculando LFCC de ventanas con voz")
         return calcular_lfcc(senal)[ventanas_con_voz(senal).numpy()]
 
     respuesta = {
@@ -250,8 +250,9 @@ if __name__ == "__main__":
                 funcion(ruta)
             latencia[nombre] = (time.perf_counter() - inicio) / len(muestra) * 1000
 
-    # 10. Guardar
+    print("10. Guardando modelos y resultados")
     def umbral_de(nombre):
+        imprimir_una_vez("Leyendo umbrales de validación")
         return resultados[nombre]["corridas"][0]["umbral"]
 
     modelos_guardados = {

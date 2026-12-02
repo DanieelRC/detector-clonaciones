@@ -9,11 +9,11 @@ from threadpoolctl import threadpool_limits
 from configuracion import (APAGADO_DE_NEURONAS, COMPONENTES_GMM, CUADROS_POR_CLASE, CUADROS_POR_CLASE_VALIDACION,
                            EPOCAS_MAXIMAS, NEURONAS_OCULTAS, PACIENCIA, SEMILLA, TAMANO_LOTE, TAMANO_LOTE_CUADROS,
                            TASA_APRENDIZAJE)
+from consola import imprimir_una_vez
 
 
-# ---------- Cuadros: cada audio aporta muchas ventanas de 20 ms ----------
 def muestrear_cuadros(cuadros_por_audio, etiquetas, por_clase, semilla=SEMILLA):
-    """Junta las ventanas de todos los audios y toma la misma cantidad al azar de cada clase."""
+    print(f"Tomando hasta {por_clase} ventanas por clase")
     azar = np.random.default_rng(semilla)
     X, y = [], []
     for clase in (0, 1):
@@ -23,8 +23,8 @@ def muestrear_cuadros(cuadros_por_audio, etiquetas, por_clase, semilla=SEMILLA):
     return np.concatenate(X), np.concatenate(y)
 
 
-# ---------- Modelo de mezcla gaussiana: un modelo para la voz real y otro para la sintética ----------
 def entrenar_gmm(cuadros_por_audio, etiquetas):
+    print(f"Entrenando GMM real y GMM sintético ({COMPONENTES_GMM} componentes)")
     X, y = muestrear_cuadros(cuadros_por_audio, etiquetas, CUADROS_POR_CLASE)
     with threadpool_limits(1):
         return {clase: GaussianMixture(COMPONENTES_GMM, covariance_type="diag", max_iter=200, random_state=SEMILLA).fit(X[y == clase])
@@ -32,21 +32,23 @@ def entrenar_gmm(cuadros_por_audio, etiquetas):
 
 
 def puntuar_gmm(modelos, cuadros):
+    imprimir_una_vez("Puntuando con GMM: sintético menos real")
     cuadros = cuadros.astype(np.float32)
     return modelos[1].score(cuadros) - modelos[0].score(cuadros)
 
 
-# ---------- Regresión logística ----------
 def entrenar_regresion(X, etiquetas):
+    print("Entrenando regresión logística")
     return LogisticRegression(C=1.0, class_weight="balanced", max_iter=3000).fit(X, etiquetas)
 
 
 def puntuar_regresion(modelo, X):
+    print("Puntuando con regresión logística")
     return modelo.predict_proba(X)[:, 1]
 
 
-# ---------- Perceptrón multicapa ----------
 def crear_perceptron(entradas):
+    print(f"Creando MLP: {entradas} entradas, {NEURONAS_OCULTAS} ocultas, 1 salida")
     return torch.nn.Sequential(
         torch.nn.Linear(entradas, NEURONAS_OCULTAS),
         torch.nn.ReLU(),
@@ -56,17 +58,19 @@ def crear_perceptron(entradas):
 
 
 def pesos_por_clase(etiquetas):
+    print("Calculando pesos para equilibrar clases")
     reales, sinteticas = (etiquetas == 0).sum(), (etiquetas == 1).sum()
     total = len(etiquetas)
     return np.where(etiquetas == 1, total / (2 * sinteticas), total / (2 * reales)).astype(np.float32)
 
 
 def perdida(red, X, y, pesos):
+    imprimir_una_vez("Calculando la pérdida (entropía cruzada)")
     return torch.nn.functional.binary_cross_entropy_with_logits(red(X).squeeze(1), y, weight=pesos)
 
 
 def entrenar_perceptron(X_entrenamiento, y_entrenamiento, X_validacion, y_validacion, semilla, tamano_lote=TAMANO_LOTE):
-    """Entrena por épocas y se queda con la red que tuvo menor error en validación."""
+    print(f"Entrenando MLP, semilla {semilla}")
     torch.manual_seed(semilla)
     Xe, ye = torch.tensor(X_entrenamiento, dtype=torch.float32), torch.tensor(y_entrenamiento, dtype=torch.float32)
     Xv, yv = torch.tensor(X_validacion, dtype=torch.float32), torch.tensor(y_validacion, dtype=torch.float32)
@@ -97,12 +101,13 @@ def entrenar_perceptron(X_entrenamiento, y_entrenamiento, X_validacion, y_valida
 
 
 def puntuar_perceptron(red, X):
+    print("Puntuando con el MLP")
     with torch.no_grad():
         return torch.sigmoid(red(torch.tensor(np.asarray(X), dtype=torch.float32)).squeeze(1)).numpy()
 
 
 def entrenar_perceptron_de_cuadros(cuadros_entrenamiento, y_entrenamiento, cuadros_validacion, y_validacion, semilla):
-    """El perceptrón aprende a clasificar cada ventana; luego un audio se califica con el promedio de sus ventanas."""
+    print("Preparando ventanas para el MLP acústico")
     X, y = muestrear_cuadros(cuadros_entrenamiento, y_entrenamiento, CUADROS_POR_CLASE)
     Xv, yv = muestrear_cuadros(cuadros_validacion, y_validacion, CUADROS_POR_CLASE_VALIDACION)
     media, desviacion = X.mean(axis=0), X.std(axis=0) + 1e-6
@@ -111,6 +116,7 @@ def entrenar_perceptron_de_cuadros(cuadros_entrenamiento, y_entrenamiento, cuadr
 
 
 def puntuar_perceptron_de_cuadros(modelo, cuadros):
+    imprimir_una_vez("Puntuando con el MLP: promedio de ventanas")
     X = (cuadros.astype(np.float32) - modelo["media"]) / modelo["desviacion"]
     with torch.no_grad():
         return modelo["red"](torch.tensor(X)).mean().item()

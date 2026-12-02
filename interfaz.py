@@ -1,8 +1,3 @@
-"""Interfaz mínima: elige un audio de prueba al azar, lo analiza con los cinco detectores y decide por votación.
-
-Uso:  python interfaz.py            (ventana)
-      python interfaz.py --consola  (sin ventana: analiza un audio al azar e imprime el resultado)
-"""
 import os
 import random
 import subprocess
@@ -24,12 +19,14 @@ audios_de_prueba = leer_manifiesto("test")
 
 
 def puntuar_con_cada_modelo(ruta):
+    print("Calculando LFCC, LPC y WavLM del audio")
     senal = cargar_audio(ruta)
     lfcc = calcular_lfcc(senal)[ventanas_con_voz(senal).numpy()]
     lfcc_y_lpc = np.hstack([lfcc, calcular_lpc(senal)])
     capas = capas_de_wavlm(senal)
 
     def representacion_wavlm(modelo):
+        print(f"Tomando la capa {modelo['capa']} de WavLM")
         return modelo["escalador"].transform([capas[modelo["capa"]]])
 
     return {
@@ -42,7 +39,7 @@ def puntuar_con_cada_modelo(ruta):
 
 
 def votar(ruta):
-    """Cada detector vota 'clonada' si su puntuación alcanza su umbral; gana la mayoría (3 de 5)."""
+    print(f"Votación de los cinco detectores: {ruta.name}")
     votos = []
     for nombre, puntuacion in puntuar_con_cada_modelo(ruta).items():
         modelo = modelos[nombre]
@@ -53,11 +50,13 @@ def votar(ruta):
 
 
 def elegir_audio_al_azar():
+    print("Eligiendo un audio de prueba al azar")
     audio = random.choice(audios_de_prueba)
     return CARPETA_AUDIOS / "test" / audio["archivo"], audio
 
 
 def descripcion(audio):
+    print("Buscando la respuesta correcta")
     origen = "voz real" if audio["etiqueta"] == "0" else f"voz clonada con {audio['generador']}"
     extra = []
     if audio["hablante_nuevo"] == "1":
@@ -68,14 +67,15 @@ def descripcion(audio):
 
 
 def escuchar(ruta):
+    print(f"Reproduciendo {ruta}")
     if sys.platform == "win32":
         os.startfile(ruta)
     else:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(ruta)])
 
 
-# ---------------------------------------------------------------- ventana
 def abrir_ventana():
+    print("Abriendo la ventana")
     ventana = tk.Tk()
     ventana.title("Detector de voces clonadas")
     ventana.configure(padx=24, pady=20, bg="white")
@@ -100,6 +100,7 @@ def abrir_ventana():
     veredicto = tk.Label(ventana, text="", font=("Segoe UI", 16, "bold"), bg="white")
 
     def analizar_audio_al_azar():
+        print("Botón pulsado: analizar audio al azar")
         ruta, audio = elegir_audio_al_azar()
         actual["ruta"] = ruta
         archivo.config(text=f"Audio: {ruta.name}")

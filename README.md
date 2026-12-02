@@ -119,6 +119,7 @@ Resultado: SINTÉTICA
 | `audio.py` | Cargar un audio, cortarlo en ventanas, LFCC, LPC y WavLM |
 | `modelos.py` | GMM, regresión logística y perceptrón multicapa |
 | `metricas.py` | Umbral, EER y remuestreo por hablante |
+| `consola.py` | `imprimir_una_vez`: avisa en consola qué hace una función que se llama miles de veces, solo la primera vez |
 | `paso1_…` a `paso4_…` | Los cuatro pasos, en orden |
 | `detectar.py` | Analiza un audio nuevo con el mejor detector |
 | `interfaz.py` | Ventana que analiza un audio de prueba al azar con los cinco detectores y decide por votación |

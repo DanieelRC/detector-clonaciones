@@ -1,4 +1,3 @@
-"""Paso 4. Dibuja las gráficas a partir de resultados.json y puntuaciones.csv."""
 import csv
 import json
 from collections import defaultdict
@@ -15,6 +14,7 @@ from sklearn.metrics import roc_curve
 from audio import cargar_audio
 from configuracion import ARCHIVO_PUNTUACIONES, ARCHIVO_RESULTADOS, CARPETA_AUDIOS, CARPETA_FIGURAS, FRECUENCIA
 from metricas import calcular_eer
+from consola import imprimir_una_vez
 
 PETROLEO, CORAL, MOSTAZA, VERDE, PIZARRA, CIELO, CIRUELA, ARENA = (
     "#0E4D64", "#E4572E", "#F3A712", "#5B9A8B", "#3D405B", "#3A8FB7", "#8E6C8A", "#C9A66B")
@@ -37,6 +37,7 @@ plt.rcParams.update({
 
 
 def guardar(figura, nombre):
+    print(f"Guardando gráfica {nombre}")
     figura.tight_layout()
     figura.savefig(CARPETA_FIGURAS / f"{nombre}.pdf")
     figura.savefig(CARPETA_FIGURAS / f"{nombre}.png", dpi=220)
@@ -44,6 +45,7 @@ def guardar(figura, nombre):
 
 
 def leer_puntuaciones():
+    print("Leyendo puntuaciones.csv")
     puntuaciones = defaultdict(lambda: {"val": [], "test": []})
     etiquetas, archivos = {"val": [], "test": []}, {"val": [], "test": []}
     with open(ARCHIVO_PUNTUACIONES, encoding="utf-8") as f:
@@ -57,10 +59,12 @@ def leer_puntuaciones():
 
 
 def puntuacion_principal(puntuaciones, nombre):
+    imprimir_una_vez("Tomando la semilla 0 de cada modelo")
     return puntuaciones[(nombre, "0")] if (nombre, "0") in puntuaciones else puntuaciones[(nombre, "")]
 
 
 def main():
+    print("Dibujando gráficas")
     CARPETA_FIGURAS.mkdir(exist_ok=True)
     R = json.loads(ARCHIVO_RESULTADOS.read_text(encoding="utf-8"))
     C = R["configuraciones"]
@@ -71,12 +75,13 @@ def main():
         assert abs(calcular_eer(y["test"], P[clave]["test"]) - corrida["condiciones"]["Prueba completa"]["eer"]) < 1e-9
 
     def resumen(nombre, condicion="Prueba completa", medida="eer"):
+        imprimir_una_vez("Leyendo resúmenes de resultados")
         return C[nombre]["resumen"][condicion][medida]
 
     def acierto_medio(nombre, clave, grupo):
+        imprimir_una_vez("Promediando aciertos por grupo")
         return 100 * np.mean([c[clave][grupo]["acierto"] for c in C[nombre]["corridas"]])
 
-    # Datos por partición y origen
     figura, eje = plt.subplots(figsize=(10, 3.8))
     particiones = ["train", "val", "test"]
     acumulado = np.zeros(3)
@@ -91,7 +96,6 @@ def main():
     eje.legend(ncol=7, loc="lower center", bbox_to_anchor=(0.5, 1.0), frameon=False, fontsize=11)
     guardar(figura, "fig_datos")
 
-    # Forma de onda y espectrograma de un audio real y uno sintético del mismo hablante
     prueba = archivos["test"]
     real = next(a for a in prueba if "_natural_" in a)
     hablante = real.split("_speaker_")[1].split("_")[0]
@@ -109,8 +113,8 @@ def main():
     ejes[0, 0].set_ylabel("Amplitud"); ejes[1, 0].set_ylabel("Banda Mel")
     guardar(figura, "fig_onda_mel")
 
-    # Filtros lineales frente a Mel (esquema)
     def triangulos(centros, f):
+        imprimir_una_vez("Dibujando filtros triangulares")
         return [np.clip(np.minimum((f - a) / (b - a), (c - f) / (c - b)), 0, 1) for a, b, c in zip(centros[:-2], centros[1:-1], centros[2:])]
     f = np.linspace(0, 8000, 2000)
     mel = lambda hz: 2595 * np.log10(1 + hz / 700)
@@ -124,7 +128,6 @@ def main():
     ejes[1].set_xlabel("Frecuencia (kHz)")
     guardar(figura, "fig_filtros")
 
-    # FAR y FRR frente al umbral (validación, LFCC + GMM: su error de validación permite ver el cruce)
     corrida = C["LFCC + GMM"]["corridas"][0]
     s, yv = puntuacion_principal(P, "LFCC + GMM")["val"], y["val"]
     umbrales = np.linspace(*np.percentile(s, [0.5, 99.5]), 501)
@@ -140,7 +143,6 @@ def main():
     eje.legend(frameon=False, loc="lower center", bbox_to_anchor=(.5, 1.0), ncol=2)
     guardar(figura, "fig_eer")
 
-    # EER de validación por capa de WavLM
     eer_capas = 100 * np.array(R["eer_validacion_por_capa"])
     figura, eje = plt.subplots(figsize=(9, 3.6))
     colores = [CIELO if k == R["capa_elegida"] else "#B8C4CC" for k in range(len(eer_capas))]
@@ -153,7 +155,6 @@ def main():
     eje.set_ylabel("EER en validación (%)")
     guardar(figura, "fig_capas")
 
-    # EER de prueba completa con intervalo
     figura, eje = plt.subplots(figsize=(9.5, 4))
     for i, nombre in enumerate(CONFIGURACIONES):
         e = resumen(nombre) * 100
@@ -169,7 +170,6 @@ def main():
     eje.set_xlim(0, max(C[n]["intervalo_eer"][1] for n in CONFIGURACIONES) * 100 + 4)
     guardar(figura, "fig_eer_ic")
 
-    # EER por condición de prueba
     condiciones = list(C["WavLM + MLP"]["resumen"])
     figura, eje = plt.subplots(figsize=(11, 4.2))
     x = np.arange(len(condiciones)); ancho = .16
@@ -180,7 +180,6 @@ def main():
     eje.legend(frameon=False, ncol=5, loc="lower center", bbox_to_anchor=(.5, 1.0), fontsize=11)
     guardar(figura, "fig_condiciones")
 
-    # ROC en la prueba completa
     figura, eje = plt.subplots(figsize=(6.2, 5.4))
     for nombre in CONFIGURACIONES:
         fpr, tpr, _ = roc_curve(y["test"], puntuacion_principal(P, nombre)["test"])
@@ -191,7 +190,6 @@ def main():
     eje.legend(loc="lower right", frameon=False, fontsize=10.5)
     guardar(figura, "fig_roc")
 
-    # Matrices de confusión en la prueba completa
     figura, ejes = plt.subplots(1, 5, figsize=(17, 3.9))
     for eje, nombre in zip(ejes, CONFIGURACIONES):
         matriz = np.array(C[nombre]["corridas"][0]["condiciones"]["Prueba completa"]["confusion"])
@@ -208,7 +206,6 @@ def main():
     ejes[0].set_ylabel("Etiqueta verdadera")
     guardar(figura, "fig_confusion")
 
-    # Acierto por origen
     origenes = [g for g in ORIGENES if g in C["WavLM + MLP"]["corridas"][0]["por_generador"]]
     figura, eje = plt.subplots(figsize=(12, 4.2))
     x = np.arange(len(origenes))
@@ -221,7 +218,6 @@ def main():
     eje.text(1.0, -0.16, "* generador que no aparece en entrenamiento", transform=eje.transAxes, ha="right", fontsize=11)
     guardar(figura, "fig_generador")
 
-    # Reales por frecuencia de muestreo original
     frecuencias = list(C["WavLM + MLP"]["corridas"][0]["por_frecuencia_real"])
     n = C["WavLM + MLP"]["corridas"][0]["por_frecuencia_real"]
     figura, eje = plt.subplots(figsize=(9, 3.9))
@@ -235,7 +231,6 @@ def main():
     eje.legend(frameon=False, ncol=5, loc="lower center", bbox_to_anchor=(.5, 1.0), fontsize=11)
     guardar(figura, "fig_muestreo")
 
-    # Diferencias entre configuraciones
     comparaciones = R["comparaciones"]
     etiquetas = {"H1": "H1: MLP frente a RL\n(WavLM + MLP − WavLM + RL)", "H2": "H2: aporte de LPC\n(LFCC + LPC + MLP − LFCC + MLP)",
                  "GMM frente a MLP acústico": "MLP frente a GMM\n(LFCC + MLP − LFCC + GMM)",
@@ -253,7 +248,6 @@ def main():
     eje.invert_yaxis(); eje.set_xlabel("Diferencia de EER (puntos porcentuales) · negativo = la segunda es mejor")
     guardar(figura, "fig_comparaciones")
 
-    # Efecto del silencio en los modelos acústicos
     figura, eje = plt.subplots(figsize=(8.5, 3.8))
     pares = [("LFCC + GMM", "LFCC + GMM con silencio"), ("LFCC + MLP", "LFCC + MLP con silencio")]
     x = np.arange(len(pares))
@@ -264,7 +258,6 @@ def main():
     eje.legend(frameon=False, ncol=2, loc="lower center", bbox_to_anchor=(.5, 1.0))
     guardar(figura, "fig_silencio")
 
-    # Control frente a detectores
     figura, eje = plt.subplots(figsize=(9, 3.8))
     nombres = ["Control"] + CONFIGURACIONES
     barras = eje.bar(range(len(nombres)), [100 * resumen(n) for n in nombres], color=[COLOR[n] for n in nombres])
@@ -273,7 +266,6 @@ def main():
     eje.set_ylabel("EER en la prueba completa (%)")
     guardar(figura, "fig_control")
 
-    # Comparación de clasificadores: error, exactitud, tiempo de ajuste y tiempo de respuesta
     costos = R["costos"]
     figura, ejes = plt.subplots(1, 4, figsize=(17, 4.4), gridspec_kw={"wspace": 0.45})
     paneles = [("EER en prueba (%)\nmenor es mejor", [100 * resumen(n) for n in CONFIGURACIONES], "%.2f", False),
@@ -292,7 +284,6 @@ def main():
             eje.set_xlim(80, 100)
     guardar(figura, "fig_clasificadores")
 
-    # Épocas de los perceptrones: en qué época se alcanzó el menor error de validación
     redes = ["LFCC + MLP", "LFCC + LPC + MLP", "WavLM + MLP"]
     figura, eje = plt.subplots(figsize=(9.5, 3.8))
     for k, nombre in enumerate(redes):
@@ -307,14 +298,15 @@ def main():
     eje.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=11)
     guardar(figura, "fig_epocas")
 
-    # Diagrama del flujo
     figura, eje = plt.subplots(figsize=(12, 4.6)); eje.axis("off"); eje.set_xlim(0, 12); eje.set_ylim(-0.05, 4.75)
 
     def caja(x0, y0, ancho_c, alto, texto, color, letra=11):
+        imprimir_una_vez("Dibujando cajas del diagrama")
         eje.add_patch(FancyBboxPatch((x0, y0), ancho_c, alto, boxstyle="round,pad=0.04", fc=color, ec="none"))
         eje.text(x0 + ancho_c / 2, y0 + alto / 2, texto, ha="center", va="center", color="white", fontsize=letra)
 
     def flecha(a, b):
+        imprimir_una_vez("Dibujando flechas del diagrama")
         eje.annotate("", xy=b, xytext=a, arrowprops=dict(arrowstyle="->", color=PIZARRA, lw=1.3))
     caja(0.1, 1.9, 1.6, 0.9, "Audio\n16 kHz · mono\n≤ 4 s · pico 0.95", PIZARRA, 10.5)
     caja(2.4, 3.4, 2.2, 0.8, f"WavLM congelado\ncapa {R['capa_elegida']} · 1 536 valores", PETROLEO)

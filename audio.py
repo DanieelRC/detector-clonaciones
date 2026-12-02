@@ -7,6 +7,7 @@ from transformers import WavLMModel
 from configuracion import (COEFICIENTES_LFCC, ENERGIA_MINIMA_VENTANA, FILTROS_LINEALES, FRECUENCIA, ORDEN_LPC,
                            PICO_DESEADO, PICO_MINIMO, PUNTOS_FFT, MUESTRAS_POR_VENTANA, SALTO_ENTRE_VENTANAS,
                            SEGUNDOS_MAXIMOS)
+from consola import imprimir_una_vez
 
 ventana_hann = torch.hann_window(MUESTRAS_POR_VENTANA)
 banco_de_filtros_lineales = F.linear_fbanks(PUNTOS_FFT // 2 + 1, 0.0, FRECUENCIA / 2, FILTROS_LINEALES, FRECUENCIA)
@@ -15,6 +16,7 @@ wavlm = None
 
 
 def cargar_audio(ruta, normalizar_volumen=True):
+    imprimir_una_vez("Cargando audio: mono, 16 kHz, máximo 4 s")
     datos, frecuencia_original = sf.read(ruta, dtype="float32", always_2d=True)
     senal = torch.from_numpy(datos.mean(axis=1))
     if frecuencia_original != FRECUENCIA:
@@ -28,18 +30,22 @@ def cargar_audio(ruta, normalizar_volumen=True):
 
 
 def cortar_en_ventanas(senal):
+    imprimir_una_vez("Cortando la señal en ventanas de 20 ms")
     return senal.unfold(0, MUESTRAS_POR_VENTANA, SALTO_ENTRE_VENTANAS)
 
 
 def energia_de_cada_ventana(ventanas):
+    imprimir_una_vez("Midiendo la energía de cada ventana")
     return ventanas.pow(2).mean(dim=1).sqrt()
 
 
 def ventanas_con_voz(senal):
+    imprimir_una_vez("Marcando las ventanas con voz")
     return energia_de_cada_ventana(cortar_en_ventanas(senal)) >= ENERGIA_MINIMA_VENTANA
 
 
 def calcular_lfcc(senal):
+    imprimir_una_vez("Calculando 60 coeficientes LFCC por ventana")
     ventanas = cortar_en_ventanas(senal) * ventana_hann
     espectro = torch.fft.rfft(ventanas, n=PUNTOS_FFT).abs().pow(2)
     energia_por_banda = (espectro @ banco_de_filtros_lineales).clamp_min(1e-10)
@@ -50,6 +56,7 @@ def calcular_lfcc(senal):
 
 
 def levinson_durbin(autocorrelacion):
+    imprimir_una_vez("Resolviendo Levinson-Durbin para los LPC")
     coeficientes = np.zeros((len(autocorrelacion), ORDEN_LPC + 1))
     coeficientes[:, 0] = 1
     error = autocorrelacion[:, 0].copy()
@@ -62,7 +69,7 @@ def levinson_durbin(autocorrelacion):
 
 
 def calcular_lpc(senal):
-    """Un vector de 16 coeficientes por cada ventana con voz."""
+    imprimir_una_vez("Calculando 16 coeficientes LPC por ventana con voz")
     ventanas = (cortar_en_ventanas(senal) * ventana_hann)[ventanas_con_voz(senal)].double().numpy()
     autocorrelacion = np.stack([(ventanas[:, : MUESTRAS_POR_VENTANA - k] * ventanas[:, k:]).sum(axis=1)
                                 for k in range(ORDEN_LPC + 1)], axis=1)
@@ -71,13 +78,14 @@ def calcular_lpc(senal):
 
 
 def proporcion_de_silencio(senal):
+    imprimir_una_vez("Midiendo la proporción de silencio")
     energia = energia_de_cada_ventana(cortar_en_ventanas(senal))
     return float((energia < 0.01 * energia.max()).float().mean())
 
 
 @torch.no_grad()
 def capas_de_wavlm(senal):
-    """Devuelve, para cada una de las 13 capas, la media y la desviación en el tiempo: matriz de 13 x 1536."""
+    imprimir_una_vez("Pasando el audio por las 13 capas de WavLM")
     global wavlm
     if wavlm is None:
         wavlm = WavLMModel.from_pretrained("microsoft/wavlm-base").eval()

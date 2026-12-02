@@ -1,8 +1,3 @@
-"""Paso 1. Descarga HISPASpoof, elige los audios que se usan y escribe el manifiesto.
-
-Uso:  python paso1_preparar_datos.py            (las tres particiones)
-      python paso1_preparar_datos.py train      (solo una)
-"""
 import csv
 import random
 import re
@@ -17,12 +12,14 @@ from configuracion import (CARPETA_AUDIOS, CARPETA_DESCARGAS, GENERADORES_NUEVOS
                            PICO_MINIMO, SEMILLA, SINTETICOS_POR_GENERADOR_EN_ENTRENAMIENTO,
                            SINTETICOS_POR_GENERADOR_NUEVO_EN_PRUEBA, SINTETICOS_POR_GENERADOR_VISTO_EN_PRUEBA,
                            URL_HISPASPOOF)
+from consola import imprimir_una_vez
 
 COLUMNAS = ["archivo", "particion", "etiqueta", "generador", "hablante", "hablante_nuevo", "generador_nuevo",
             "frecuencia_original", "duracion", "exclusion"]
 
 
 def descargar(url, destino):
+    imprimir_una_vez("Revisando descargas")
     if destino.exists():
         return
     parcial = destino.with_suffix(destino.suffix + ".part")
@@ -36,6 +33,7 @@ def descargar(url, destino):
 
 
 def leer_metadatos(particion):
+    print(f"Leyendo metadatos de {particion}")
     descargar(f"{URL_HISPASPOOF}/protocols/{particion}_metadata.csv", CARPETA_DESCARGAS / f"{particion}_metadata.csv")
     filas = []
     with open(CARPETA_DESCARGAS / f"{particion}_metadata.csv", encoding="utf-8") as f:
@@ -47,6 +45,7 @@ def leer_metadatos(particion):
 
 
 def elegir_subconjunto(filas, particion):
+    print(f"Eligiendo subconjunto balanceado de {particion}")
     if particion == "val":
         return filas
     azar = random.Random(SEMILLA)
@@ -64,6 +63,7 @@ def elegir_subconjunto(filas, particion):
 
 
 def extraer_del_tar(particion, nombres):
+    print(f"Buscando audios faltantes de {particion}")
     carpeta = CARPETA_AUDIOS / particion
     carpeta.mkdir(parents=True, exist_ok=True)
     faltan = {n for n in nombres if not (carpeta / n).exists()}
@@ -82,6 +82,7 @@ def extraer_del_tar(particion, nombres):
 
 
 def revisar_audio(ruta):
+    imprimir_una_vez("Revisando que cada audio sea utilizable")
     try:
         informacion = sf.info(str(ruta))
         senal = cargar_audio(ruta, normalizar_volumen=False)
@@ -97,6 +98,7 @@ def revisar_audio(ruta):
 
 
 def preparar(particion, hablantes_de_entrenamiento):
+    print(f"Preparando partición {particion}")
     filas = elegir_subconjunto(leer_metadatos(particion), particion)
     extraer_del_tar(particion, [f["archivo"] for f in filas])
     for f in filas:
@@ -112,6 +114,7 @@ def preparar(particion, hablantes_de_entrenamiento):
 
 
 def unir_manifiestos():
+    print("Uniendo los tres manifiestos")
     filas = []
     for particion in PARTICIONES:
         with open(MANIFIESTO.with_name(f"manifiesto_{particion}.csv"), encoding="utf-8") as f:
@@ -123,7 +126,7 @@ def unir_manifiestos():
 
 
 def leer_manifiesto(particion=None):
-    """Audios incluidos, en el orden del manifiesto."""
+    print(f"Leyendo manifiesto {particion or 'completo'}")
     archivo = MANIFIESTO.with_name(f"manifiesto_{particion}.csv") if particion else MANIFIESTO
     with open(archivo, encoding="utf-8") as f:
         return [fila for fila in csv.DictReader(f) if not fila["exclusion"]]

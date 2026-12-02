@@ -1,16 +1,17 @@
 import numpy as np
 
 from configuracion import REPLICAS_BOOTSTRAP, SEMILLA
+from consola import imprimir_una_vez
 
 
 def tasas_de_error(etiquetas, puntuaciones, umbral):
-    """FAR: sintéticas aceptadas como reales. FRR: reales rechazadas como sintéticas."""
+    imprimir_una_vez("Calculando FAR y FRR con un umbral")
     sinteticas, reales = puntuaciones[etiquetas == 1], puntuaciones[etiquetas == 0]
     return float((sinteticas < umbral).mean()), float((reales >= umbral).mean())
 
 
 def elegir_umbral_y_eer(etiquetas, puntuaciones):
-    """Busca el umbral donde FAR y FRR se parecen más; la EER es el promedio de ambas en ese punto."""
+    imprimir_una_vez("Buscando el umbral donde FAR y FRR se igualan")
     etiquetas, puntuaciones = np.asarray(etiquetas), np.asarray(puntuaciones, dtype=float)
     candidatos = np.append(np.unique(puntuaciones), np.inf)
     sinteticas, reales = np.sort(puntuaciones[etiquetas == 1]), np.sort(puntuaciones[etiquetas == 0])
@@ -21,11 +22,12 @@ def elegir_umbral_y_eer(etiquetas, puntuaciones):
 
 
 def calcular_eer(etiquetas, puntuaciones):
+    imprimir_una_vez("Calculando la EER")
     return elegir_umbral_y_eer(etiquetas, puntuaciones)[1]
 
 
 def replicas_por_hablante(etiquetas, hablantes):
-    """Cada réplica elige hablantes al azar (con repetición) y toma todos sus audios."""
+    print(f"Creando {REPLICAS_BOOTSTRAP} réplicas por hablante")
     generador = np.random.default_rng(SEMILLA)
     audios_de = {h: np.flatnonzero(hablantes == h) for h in np.unique(hablantes)}
     lista = list(audios_de)
@@ -39,4 +41,5 @@ def replicas_por_hablante(etiquetas, hablantes):
 
 
 def intervalo_95(valores):
+    imprimir_una_vez("Calculando intervalos del 95 %")
     return [float(np.percentile(valores, 2.5)), float(np.percentile(valores, 97.5))]
